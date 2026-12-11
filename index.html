@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>لعبة ثلاثية الأبعاد</title>
+<style>
+  html,body{margin:0;height:100%;background:#0a1020;overflow:hidden;font-family:Tahoma,Arial,sans-serif;color:#fff;touch-action:manipulation}
+  #c{display:block;width:100%;height:100%}
+  #hud{position:fixed;top:10px;left:0;right:0;text-align:center;font-size:20px;font-weight:bold;text-shadow:0 2px 8px #000;pointer-events:none}
+  #hud small{display:block;font-size:13px;opacity:.75;font-weight:normal}
+  #over{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(5,10,20,.8);text-align:center;padding:20px}
+  #over h2{margin:0 0 6px;font-size:24px}
+  #over p{margin:0 0 14px;opacity:.9}
+  #again{background:#1f9d55;color:#fff;border:0;border-radius:14px;padding:13px 26px;font:inherit;font-size:17px;font-weight:bold}
+  #hint{position:fixed;bottom:12px;left:0;right:0;text-align:center;font-size:13px;opacity:.65}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">النقاط: <span id="score">0</span><small>أعلى نتيجة: <span id="hi">0</span></small></div>
+<div id="hint">اضغط على الشاشة عشان الكورة تنط</div>
+<div id="over"><h2>وقعت!</h2><p>نقاطك: <span id="final">0</span></p><button id="again">العب تاني</button></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+(function(){
+  var cv=document.getElementById('c');
+  var renderer=new THREE.WebGLRenderer({canvas:cv,antialias:false,powerPreference:'low-power'});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));
+  var scene=new THREE.Scene();
+  scene.background=new THREE.Color(0x0a1020);
+  scene.fog=new THREE.Fog(0x0a1020,14,34);
+  var cam=new THREE.PerspectiveCamera(55,1,0.1,100);
+  cam.position.set(0,7.4,13.2); cam.lookAt(0,0.4,0);
+  var hemi=new THREE.HemisphereLight(0xffffff,0x334455,1.25); scene.add(hemi);
+  var dir=new THREE.DirectionalLight(0xffffff,0.7); dir.position.set(4,9,5); scene.add(dir);
+
+  var PLAT_R=4.2;
+  var plat=new THREE.Mesh(new THREE.CylinderGeometry(PLAT_R,PLAT_R,0.5,28), new THREE.MeshStandardMaterial({color:'#ff8c00',roughness:0.85}));
+  plat.position.y=-0.25; scene.add(plat);
+  var ring=new THREE.Mesh(new THREE.TorusGeometry(PLAT_R,0.06,8,40), new THREE.MeshStandardMaterial({color:0x63e6be}));
+  ring.rotation.x=Math.PI/2; ring.position.y=0.02; scene.add(ring);
+
+  var ball=new THREE.Mesh(new THREE.SphereGeometry(0.55,18,14), new THREE.MeshStandardMaterial({color:'#ff4500',roughness:0.5,emissive:0x332200}));
+  scene.add(ball);
+
+  var scoreEl=document.getElementById('score'), hiEl=document.getElementById('hi'), overEl=document.getElementById('over'), finalEl=document.getElementById('final');
+  var score=0,best=0,alive=false,started=false,vy=0,px=0,pz=0,vx=0,vz=0,t0=0,acc=0,actx=null;
+  try{ best=parseInt(localStorage.getItem('sanad3d_best')||'0',10)||0; }catch(e){}
+  hiEl.textContent=best;
+
+  function beep(f,d){ try{ if(!actx){actx=new (window.AudioContext||window.webkitAudioContext)();} if(actx.state==='suspended'){actx.resume();} var o=actx.createOscillator(),g=actx.createGain(); o.type='sine'; o.frequency.value=f; g.gain.setValueAtTime(0.07,actx.currentTime); g.gain.exponentialRampToValueAtTime(0.001,actx.currentTime+(d||0.1)); o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime+(d||0.1)); }catch(e){} }
+
+  function reset(){
+    px=0; pz=0; vx=0; vz=0; vy=0; score=0; acc=0; scoreEl.textContent='0';
+    ball.position.set(0,0.55,0); alive=true; started=true; overEl.style.display='none'; t0=0;
+  }
+  function jump(){ if(!alive){ reset(); beep(520); return; } if(vy<2.4){ vy=6.4; } vx-=px*0.85; vz-=pz*0.85; beep(640,0.07); }
+  function gameOver(){
+    alive=false; finalEl.textContent=score;
+    if(score>best){ best=score; hiEl.textContent=best; try{ localStorage.setItem('sanad3d_best',String(best)); }catch(e){} }
+    overEl.style.display='flex'; beep(170,0.3);
+  }
+  function step(dt){
+    if(!alive) return;
+    var s=dt/1000;
+    vy-=14*s; ball.position.y+=vy*s;
+    if(ball.position.y<0.55){ ball.position.y=0.55; if(vy<0) vy=-vy*0.45; if(Math.abs(vy)<1.2) vy=0; }
+    var t=performance.now()/1000;
+    vx+=Math.sin(t*0.26)*0.72*s; vz+=Math.cos(t*0.21)*0.6*s;
+    px+=vx*s; pz+=vz*s;
+    ball.position.x=px; ball.position.z=pz;
+    var off=Math.sqrt(px*px+pz*pz);
+    if(off>PLAT_R-0.1){ gameOver(); return; }
+    if(ball.position.y<-2.2){ gameOver(); return; }
+    acc+=dt;
+    if(acc>=1000){ acc-=1000; score+=1; scoreEl.textContent=score; }
+  }
+  function loop(t){
+    if(!t0) t0=t;
+    var dt=Math.min(60,t-t0); t0=t;
+    step(dt);
+    ring.rotation.z+=0.004;
+    renderer.render(scene,cam);
+    requestAnimationFrame(loop);
+  }
+  function resize(){
+    var w=window.innerWidth,h=window.innerHeight;
+    renderer.setSize(w,h,false); cam.aspect=w/h; cam.updateProjectionMatrix();
+  }
+  window.addEventListener('resize',resize);
+  cv.addEventListener('click',jump);
+  cv.addEventListener('touchstart',function(e){ e.preventDefault(); jump(); },{passive:false});
+  document.addEventListener('keydown',function(e){ if(e.code==='Space'||e.key===' '){ e.preventDefault(); jump(); } });
+  document.getElementById('again').addEventListener('click',function(e){ e.stopPropagation(); reset(); });
+  resize(); reset(); alive=false; started=false; overEl.style.display='none';
+  ball.position.set(0,0.55,0);
+  window.__dbg=function(){ return {px:+px.toFixed(2),pz:+pz.toFixed(2),y:+ball.position.y.toFixed(2),vy:+vy.toFixed(2),alive:alive,score:score,over:getComputedStyle(overEl).display}; };
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
